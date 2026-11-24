@@ -27,6 +27,21 @@
 # On USB, CircuitPython fakes deep sleep (USB stays up), so behaviour is testable
 # there but the current draw is not.
 #
+# STATUS ICONS in the middle of the header -- the one strip blank on all four pages
+# (x ~125-200) -- drawn here after the blit, not on the server, so the shared page
+# caches stay shared:
+#   - Wi-Fi: four rising bars from the RSSI of the connection that just fetched the
+#     page (>= -55 / -65 / -75 dBm, else one). Missing bars are light grey.
+#   - Battery: [||||] down to [|   ] in quarters, then a bare sliver = charge NOW.
+#     Read once per wake, BEFORE the radio comes up (Wi-Fi TX sags the cell ~0.1 V),
+#     as the mean of 16 reads of board.BATTERY (VBAT through a 1:2 divider). At that
+#     point the cell is near open-circuit, so the LiPo curve maps volts to charge:
+#     BATT_BARS below is a generic curve, ROUGH until our own discharge says better.
+#     Two bars or fewer = under half. On USB the charger holds VBAT near 4.2 V, so it
+#     reads full while plugged in.
+#   The reading also rides along on each fetch as ?vbat=, so the nginx log on the
+#   server is a free discharge curve to recalibrate BATT_BARS from.
+#
 # Libraries (from the CircuitPython bundle, into CIRCUITPY/lib):
 #   adafruit_requests, adafruit_connection_manager, neopixel
 # Settings (CIRCUITPY/settings.toml, see settings.toml.example):
@@ -39,6 +54,7 @@ import time
 
 import adafruit_connection_manager
 import alarm
+import analogio
 import adafruit_requests
 import bitmaptools
 import board
@@ -60,6 +76,25 @@ LIGHT = float(os.getenv("SEISMO_LIGHT", "1.0"))
 LIGHT_S = float(os.getenv("SEISMO_LIGHT_S", "10"))
 AWAKE_S = 10                            # after a button wake, stay up this long
 BUTTONS = (board.BUTTON_A, board.BUTTON_B, board.BUTTON_C, board.BUTTON_D)
+BATT_BARS = (3.98, 3.87, 3.78, 3.68)   # volts for 4, 3, 2, 1 bars (~75/50/25/10 %)
+RSSI_BARS = (-55, -65, -75)            # dBm for 4, 3, 2 bars; anything weaker is 1
+
+
+def read_vbat():
+    """Cell voltage: mean of 16 reads, times 2 for the on-board divider. A failure
+    returns 0 and is reported, never raised: a crash here would skip the deep sleep
+    and drain the very battery being measured."""
+    try:
+        pin = getattr(board, "BATTERY", None) or board.VOLTAGE_MONITOR
+        with analogio.AnalogIn(pin) as a:
+            raw = sum(a.value for _ in range(16)) / 16
+            return raw / 65535 * a.reference_voltage * 2
+    except Exception as e:
+        print(f"vbat read FAILED: {type(e).__name__}: {e}")
+        return 0.0
+
+
+vbat = read_vbat()                      # before Wi-Fi: see the header
 
 display = board.DISPLAY
 bitmap = displayio.Bitmap(W, H, 4)
@@ -126,7 +161,7 @@ def fetch(page):
     palette indices are the grey levels and whose rows carry no padding, so the pixel
     block after the header offset IS the bitmap, byte for byte."""
     # Cloudflare fronts the public site and turns away anonymous clients.
-    r = session().get(f"{URL}/magtag/{page}.bmp",
+    r = session().get(f"{URL}/magtag/{page}.bmp?vbat={vbat:.2f}",
                       headers={"User-Agent": "OAKM1-MagTag/1"}, timeout=30)
     try:
         if r.status_code != 200:
@@ -138,6 +173,41 @@ def fetch(page):
     if data[:2] != b"BM" or len(data) - off != W * H:
         raise RuntimeError(f"bad image ({len(data)} bytes)")
     bitmaptools.arrayblit(bitmap, memoryview(data)[off:])
+    draw_status()
+
+
+def _bars(value, steps):
+    """Bars earned: steps are descending thresholds, one bar per step cleared."""
+    for i, t in enumerate(steps):
+        if value >= t:
+            return len(steps) - i
+    return 0
+
+
+def draw_status(x=136, y=3):
+    """Wi-Fi bars at x, then the battery 7 px right of them, over a white margin so
+    they read even if a long header runs close."""
+    fill = bitmaptools.fill_region
+    fill(bitmap, x - 3, y - 2, x + 50, y + 14, 3)      # white margin
+    try:
+        rssi = wifi.radio.ap_info.rssi
+    except Exception:                                   # no ap_info: skip the icon
+        rssi = None
+    if rssi is not None:
+        n = _bars(rssi, RSSI_BARS) + 1                  # connected = at least one
+        for i, h in enumerate((3, 6, 9, 12)):           # 3 px bars, 1 px apart
+            fill(bitmap, x + 4 * i, y + 12 - h, x + 4 * i + 3, y + 12, 0 if i < n else 2)
+    if vbat <= 0:                                       # the read failed: say nothing
+        return
+    bx = x + 22
+    n = _bars(vbat, BATT_BARS)
+    fill(bitmap, bx, y, bx + 25, y + 12, 0)             # body, black...
+    fill(bitmap, bx + 2, y + 2, bx + 23, y + 10, 3)     # ...hollowed out
+    fill(bitmap, bx + 25, y + 3, bx + 27, y + 9, 0)     # terminal nub
+    if n == 0:
+        fill(bitmap, bx + 3, y + 3, bx + 5, y + 9, 0)   # a sliver: charge it now
+    for i in range(n):                                  # 4 px bars, 1 px apart
+        fill(bitmap, bx + 3 + 5 * i, y + 3, bx + 7 + 5 * i, y + 9, 0)
 
 
 def show(page, pressed=False):
@@ -157,7 +227,8 @@ def show(page, pressed=False):
     display.refresh()
     # One line per page shown, on the serial console: where the time went.
     print(f"{page}: fetch {t1 - t0:.1f}s, panel wait {wait:.1f}s, "
-          f"refresh {time.monotonic() - t1 - wait:.1f}s")
+          f"refresh {time.monotonic() - t1 - wait:.1f}s, vbat {vbat:.2f} V, "
+          f"rssi {wifi.radio.ap_info.rssi if wifi.radio.ap_info else '?'} dBm")
 
 
 def _drop_session():
