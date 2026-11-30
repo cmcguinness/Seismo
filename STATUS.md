@@ -126,9 +126,39 @@ Weekly-view weighted median (BACKLOG, ~November).
    `analysis/teleseism_p.py` over the M6.5+ catalogue at 30–90° since 2026-07-20 to
    narrow it. Each new big quake is also the out-of-sample test of the notched band,
    which was chosen on the Panama M7.7.
+   **2026-11-30:** M7.4 Aleutians at 43° seen at 3.49× -- passed the out-of-sample test.
 ---
 
 # Recent entries (newest first)
+
+## 🌏 SECOND TELESEISM: THE M7.4 ALEUTIANS P WAVE, AT 4,814 km (2026-11-30)
+
+M7.4, 295 km ESE of Attu Station (Rat Islands), 2026-11-30 03:07:41 UTC, 51.769N
+177.149E, 10 km deep. **4,814 km, 43.3°.** P picked at **03:15:42.7Z**. Recorded, 46 min
+after the rebuilt clock host came back -- so the pick is on GPS time.
+
+![Aleutians P](reports/teleseism-2026-11-30-m7.4.png)
+
+- **3.49×** in the notched band (0.5–1.6 Hz, 0.98–1.10 notched), P+25…85, against the
+  pre-event median. Panama was 1.98×.
+- **Null:** same statistic across the partial day-file (pulled ~04:00Z, so only 3 h of
+  2026.334): **n = 71, max 1.14.** Small, because the day had barely started; the
+  Panama null was n = 639 with the same max. Re-run on the full day-file for a ~300-window
+  null before quoting this as more than "clearly above".
+- **Reference:** envelope correlation **r = 0.84** with BK.HOPS.
+- **What it is evidence for:** the first **out-of-sample** test of the notched band,
+  which was chosen on Panama, and the first from a new azimuth (NW vs SE). It passed.
+  Still not the farthest -- Panama at 5,409 km is.
+- Surface waves: not seen, as expected (f² roll-off).
+
+**The ~1 Hz line moved, and the notch still covers it.** Measured per day over 93
+day-files (20-min zero-padded FFT, peak in 0.95–1.12 Hz): 1.038 Hz in late August,
+peaking ~1.052 on 09-10/11, down to **1.002–1.011 Hz in late November**. It tracks season,
+which points at an RC oscillator rather than a crystal beat, and it is **not mains-locked**:
+tonight the 40 Hz alias put the grid at 59.98–60.02 Hz while the line held at 1.011–1.012.
+Candidate: the sprinkler timer on the same circuit, if RC-timed -- the test is unplugging
+it for 30 min (its "off" switch proves nothing). The notch (0.98–1.10) has ~20 mHz of
+margin at the bottom now; if the line keeps falling through winter it will walk out.
 
 ## ⏱️ THE CLOCK HOST LOST ITS FILESYSTEM; REBUILT (2026-11-29)
 
