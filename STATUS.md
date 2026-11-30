@@ -128,9 +128,58 @@ Weekly-view weighted median (BACKLOG, ~November).
    which was chosen on the Panama M7.7.
    **2026-11-30:** M7.4 Aleutians at 43° seen at 3.49× -- passed the out-of-sample test --
    and M6.8 Chiapas at 33.6° (145 km deep) at 1.89×, the smallest yet.
+10. **Low-frequency shelf preamp (`preamp/README.md`) -- designed 2026-11-30; Digi-Key parts ordered 2026-11-30, due ~2026-12-07.**
+   OPA2388 half-in-amp, ×20 below 0.88 Hz → ×1 above ~18 Hz, USB 5 V via an LDO, inline
+   XLR box beside the calibrator. **Before soldering: DMM across the unplugged geophone
+   cable's pins 2–3 must read ~0 mV** (the DC-coupled design assumes the 2.9 mV offset is
+   ADC input current in the coil). **Do not install before 2026-12-07** (pre-registered
+   band). Change the calibrator's Rinj to 499 k when building it. Resistors Ro (220 Ω)
+   and FB1 (10 Ω, replacing the obsolete through-hole ferrite beads), the electrolytics,
+   XLRs and USB feedthrough come from the drawer.
 ---
 
 # Recent entries (newest first)
+
+## 🎚️ A PREAMP, SIZED AGAINST THE NEIGHBOURS' GROUND (2026-11-30)
+
+**Below ~1.5 Hz the station records its own electronics, and the ground is about 10×
+quieter than that.** The shorted night and the geophone night read the same there
+(median 94 vs 104 nV/√Hz at 0.6–0.95 Hz), so subtracting them cannot see the ground.
+Three Raspberry Shakes within ~10 km on the same night, each run through its own
+response and back through `SS.OAKM1.xml`, put the P-band ground at **31–48 nV RMS
+against our 413–416** for the two quiet houses (R6F04, R0121), and 3× below us for the
+noisy one (R5E7C). The conversion rests on our guessed 1 Hz response, so it was checked
+on a ruler the stations share: the Aleutians P came out at **3,063 nm/s here, 2,438 at
+R6F04 and 1,647 at R0121**. That puts our response within 1.3–1.9× at 1 Hz, nowhere
+near the factor of 10 the gap would need.
+
+My answer last session, that an LNA would buy ~1.4–1.7×, was wrong. It assumed
+"attached minus shorted" measured the ground below 1.5 Hz, and the two are equal
+there.
+
+**The design** (`preamp/README.md`, `preamp/preamp_design.py`,
+`preamp/preamp_schematic.py`):
+
+- **Circuit:** the front half of an in-amp on an OPA2388 (SOIC-8, 7 nV/√Hz, zero
+  drift, rail-to-rail on 3.3 V), with Rg 4.02 k and Rf 38.3 k ∥ Cf 4.7 µF film.
+- **Gain:** ×20.05 at DC, a pole at 0.88 Hz, a zero at 17.7 Hz.
+- **Prediction:** the P-band floor comes down **9×**, or 2.5× if our garage is as
+  noisy as R5E7C's house. The surface band comes down 18×, and 3–15 Hz is unchanged.
+- **Headroom, simulated:** all 91 day-files run through the shelf. The Larkfield M3.3
+  goes from 8.7 % of full scale to 28 %. Day 268 04:07Z reads 109 % at ×30, but it was
+  recorded with the shorting box in, so it came from inside the ADC chain and is
+  excluded.
+- **DC-coupled, because the +2.9 mV offset appears only with the 375 Ω coil attached.**
+  The shorting box reads 0.19 mV. That points to the unbuffered ADC's input current
+  (4.7–8 kΩ effective at PGA 64), which a preamp would remove. A DMM on the unplugged
+  cable checks it before anything is soldered.
+- **The calibrator interacts:** its 3.77 mV hold step × 20 would be 97 % of full scale,
+  so Rinj goes 249 k → 499 k when it is built.
+- **None of the six zero-drift duals comes in DIP**, so this is the project's first
+  SMD part.
+
+**Next:** the DMM check; order the parts; bench-test it on the shorting box, first on
+battery, then on USB power; install after 2026-12-07.
 
 ## 🌏 SECOND TELESEISM: THE M7.4 ALEUTIANS P WAVE, AT 4,814 km (2026-11-30)
 
