@@ -1,0 +1,13 @@
+[Unit]
+Description=Check the LAN GPS clock every 5 minutes
+Documentation=https://github.com/cmcguinness/Seismo
+
+[Timer]
+# 5 min x FAIL_N=3 -> a push ~15 min after the clock goes bad. The 2026-11-26 outage
+# went unnoticed for three days.
+OnBootSec=3min
+OnUnitActiveSec=5min
+Unit=seismo-clock-watch.service
+
+[Install]
+WantedBy=timers.target

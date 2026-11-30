@@ -155,6 +155,22 @@ BOUNDARIES = [
      "resonance across a re-seating is what identifies that line as MECHANICAL -- an "
      "electrical line would not care that the sensor was lifted. Narrow-line structure "
      "is therefore not comparable across this instant; band powers are."),
+    # The GPS clock host went off the LAN. Its root filesystem had lost directory blocks
+    # for /usr, /var/lib and part of /etc around 2026-11-23 08:13Z (the last hourly
+    # fake-hwclock save is 08:17Z); daemons already in memory kept serving until ~20:30Z
+    # on 11-26, and the boot-time fsck then filed the OS into lost+found. Start is approx:
+    # inferred from the station's chrony LastRx, not logged (the host's journal is
+    # volatile). Through the gap the station ran on pool NTP at stratum 3, +/- ~17 ms,
+    # a few ms off -- slewed, not stepped. Same shape as the 08-30 row: absolute
+    # timestamps only, rate and amplitudes untouched.
+    ("2026-11-26T20:30", True, {"timing"},
+     "station time reference: LAN GPS-PPS stratum-1 lost (clock host's filesystem "
+     "failed) -> pool NTP fallback, stratum 3, +/- ~17 ms. Absolute timing degraded; "
+     "amplitudes and sample rate unaffected"),
+    ("2026-11-30T02:44", False, {"timing"},
+     "station time reference restored: pool NTP -> the rebuilt GPS-PPS stratum-1 "
+     "(fresh OS, now at a reserved 192.168.4.51), selected 02:44:50Z at +24 us, "
+     "+/- 2.9 ms. Absolute timing back to the 08-30 baseline"),
 ]
 
 

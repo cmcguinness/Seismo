@@ -1,0 +1,13 @@
+[Unit]
+Description=Seismo: check the LAN GPS clock host is a stratum-1 locked to PPS
+Documentation=https://github.com/cmcguinness/Seismo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=charles
+WorkingDirectory=/home/charles/seismo-src
+EnvironmentFile=-/etc/seismo/ntfy.env
+ExecStart=/usr/bin/python3 /home/charles/seismo-src/pi5/clock_watch.py
+TimeoutStartSec=60

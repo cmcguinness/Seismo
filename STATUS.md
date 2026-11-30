@@ -130,6 +130,57 @@ Weekly-view weighted median (BACKLOG, ~November).
 
 # Recent entries (newest first)
 
+## ⏱️ THE CLOCK HOST LOST ITS FILESYSTEM; REBUILT (2026-11-29)
+
+`pi3chrono` dropped off the LAN around **2026-11-26 ~20:30Z** (approx -- from the
+station's chrony LastRx; the host's journal is volatile). The station fell back to pool
+NTP, stratum 3 at ±~17 ms, slewing, so the archive has no step. Epoch rows cover both
+edges.
+
+**What happened, as far as the card shows.** Its ext4 lost the directory blocks for
+`/usr`, `/var/lib` and about 20 entries of `/etc` around **11-23 08:13Z**. The hourly
+fake-hwclock save stops at 08:17Z because `/usr/sbin` was gone. chronyd and gpsd were
+already in memory and kept serving NTP for another 3½ days. The reboot ran fsck
+(`fsck.repair=yes`), which reattached the orphans into `lost+found` -- 85k files, all
+"clean" -- and the system it left can't start dbus (no `/etc/group`), so NetworkManager
+never brings up eth0. **Diagnosis traps, both of which I walked into:** `debugfs` showing
+`/usr` empty reads as "something ran `rm -rf`" until you notice fsck still counts 98,867
+inodes in use; and "writes stopped on Nov 23" reads as "the card went read-only" until
+you see what was writing.
+
+**Not established: why the blocks went.** The card read back every byte without an
+error, so a card fault is a candidate, not a finding. Nothing names the cause --
+undervoltage, a bad card, or a kernel bug are all open -- and the only logs were in RAM.
+
+**Rebuild.** Fresh Raspberry Pi OS Lite 64-bit (now Debian 13 trixie) on a PNY 32 GB
+card. The Samsung one is 1 GB larger, so the clone had to be shrunk to fit. The
+GPS-specific config was recovered from the old image: the boot overlays from the intact
+FAT partition, and the chrony snippets out of `lost+found` (refclock SHM NMEA noselect
++ PPS `lock NMEA` prefer; `allow 192.168.4.0/22`). gpsd `-n -s 115200` on
+`/dev/ttyAMA0 /dev/pps0`; journald volatile; Wi-Fi off. Locked to PPS at stratum 1,
+149 ns. DHCP-reserved at **192.168.4.51**. The station re-resolved `pi3chrono.local`
+(`chronyc refresh`) and selected it at **02:44:50Z**, +24 µs.
+
+**Nothing told anyone it was down** -- the station fell back to pool NTP as designed,
+which made no noise. `pi5/clock_watch.py` (timer, every 5 min) now asks the host
+directly by name for stratum 1 / refid PPS, and pushes to ntfy after 3 bad checks
+running (~15 min) and again on recovery.
+
+**Open:**
+- `clock_watch` would NOT have caught the 11-23 phase: a dead disk under a still-running
+  chronyd serves correct time. That needs a heartbeat from the host itself (a timer
+  there that writes, syncs, reads back, and reports), checked from pi5.
+- pi5 itself is on systemd-timesyncd against the Debian pool and was **+41 ms** off the
+  GPS clock tonight. Not used for timestamps as far as I know (the archive carries the
+  station's), but worth pointing at pi3chrono.
+- The station's chrony resolves the name **once at startup**. A host that moves can
+  only be picked up with `chronyc refresh`; the reservation makes that rare, not
+  impossible.
+- The host still writes to its card. Read-only root (raspi-config overlay) would make
+  this kind of failure structurally unlikely, at the cost of making changes awkward.
+- Old-card images in `/Volumes/DataT2/` (`pi3chrono-2026-11-29.img`, `-31G.img`) and
+  `/Volumes/DataT2/Projects/pi3chrono-salvage/` can go once the new host has run a week.
+
 ## 📏 M5.0 PINNACLES AT 240 km, AND THE WINDOW THAT BLAMED FS7 (2026-11-20)
 
 **The catch.** M5.0 10 km NW of Pinnacles, 2026-11-20 06:49:16 UTC, 240 km. pi5

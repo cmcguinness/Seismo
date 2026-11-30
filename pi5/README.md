@@ -24,6 +24,14 @@ git clone github-seismo:cmcguinness/Seismo.git ~/seismo-src
 sudo cp ~/seismo-src/pi5/seismo-autodeploy.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now seismo-autodeploy.timer
+# 4. the GPS-clock watchdog (2026-11-29): runs pi5/clock_watch.py out of ~/seismo-src
+#    every 5 min and pushes to the ntfy.env topic if pi3chrono stops being a PPS-locked
+#    stratum-1 for 3 checks running. Autodeploy keeps the script current; the units
+#    are copied once like the others.
+sudo cp ~/seismo-src/pi5/seismo-clock-watch.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now seismo-clock-watch.timer
+python3 ~/seismo-src/pi5/clock_watch.py --test-push   # confirm the push arrives
 ```
 
 ## Operating it
