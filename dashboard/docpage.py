@@ -116,12 +116,13 @@ def _rewrite_links(html):
     A file in readme/ links to its siblings as `architecture.md` and to code as
     `../analysis/trigger_train.py`. Neither resolves on this website, and a silently
     broken link in a teaching document is worse than no link, so they are sent to the
-    repo instead of dropped. Absolute URLs, `mailto:` and in-page anchors (the footnote
-    links, among others) are untouched.
+    repo instead of dropped. Absolute URLs, `mailto:`, in-page anchors (the footnote
+    links, among others) and site-rooted paths like `/range` (news.md links to the
+    site's own pages) are untouched.
     """
     def fix(m):
         href = m.group(1)
-        if href.startswith(("http://", "https://", "#", "mailto:")):
+        if href.startswith(("http://", "https://", "#", "mailto:", "/")):   # "/": a site page
             return m.group(0)
         rel = href[3:] if href.startswith("../") else "readme/" + href
         return f'<a href="https://github.com/cmcguinness/Seismo/blob/main/{rel}" rel="noopener"'

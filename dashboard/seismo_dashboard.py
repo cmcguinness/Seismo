@@ -358,6 +358,10 @@ CSS = r'''<style>
  table{font-family:var(--ui);font-variant-numeric:tabular-nums;font-size:.92rem}
  thead th{font-family:var(--mono);font-size:.65rem;font-weight:400;letter-spacing:.1em;
    text-transform:uppercase;color:var(--ink-dim);border-bottom-color:var(--rule)!important}
+ /* Markdown tables in rendered docs carry no Bootstrap .table class, so they get no cell
+    padding and adjacent headers run together. */
+ .doc table{margin:0 0 1.2rem}
+ .doc th,.doc td{padding:.3rem 1.4rem .3rem 0;border-bottom:1px solid var(--rule)}
  .badge{font-family:var(--mono);font-weight:400;letter-spacing:.04em;border-radius:2px}
  /* Bootstrap's .text-success/.text-danger are ~4:1 on both grounds, below even AA */
  .text-yes{color:var(--yes)!important} .text-no{color:var(--no)!important}
@@ -528,7 +532,8 @@ def _rail(active):
         return f'<a class="r-nav-a{on}"{aria} href="{href}">{label}</a>'
 
     groups = [
-        ("Now", [("/", "Live", "live"), ("/listen", "Listen", "listen")]),
+        ("Now", [("/", "Live", "live"), ("/listen", "Listen", "listen"),
+                 ("/news", "Latest news", "news")]),
         ("Recent", ([] if _PUBLIC_COPY else [("/detections", "Detections", "detections")])
                    + [("/history", "History", "history"),
                       ("/activity", "Activity", "activity")]),
@@ -1172,7 +1177,18 @@ def how(slug: str):
     entry = DOC_PAGES.get(slug)
     if not entry:
         return Response("not found", status_code=404)
-    name, sub = entry
+    return _doc_page(*entry, active="how")
+
+
+@app.get("/news")
+def news():
+    # readme/news.md, through the same renderer: the write-ups are teaching documents
+    # like the /how pages, and should read the same on GitHub as here.
+    return _doc_page("news.md", "what the station has heard lately", active="news",
+                     blurb=False)   # news.md opens with its own note on where it lives
+
+
+def _doc_page(name, sub, active, blurb=True):
     html, title = docpage.render_doc(name)
     if html is None:
         # The Markdown is rsync'd into the image by deploy.sh. If that step is ever
@@ -1180,13 +1196,13 @@ def how(slug: str):
         return Response("document not available in this build", status_code=503)
     body = (_titleblock(title, sub)
             + '<div class="row"><div class="col-12">'
-            + '<p class="text-muted">This page is the repository\'s own documentation, '
-              'rendered here from the same file GitHub shows &mdash; there is no second '
-              'copy to fall out of date. '
-              f'<a href="https://github.com/cmcguinness/Seismo/blob/main/readme/{name}" '
-              'rel="noopener">Read it on GitHub</a>.</p>'
+            + ('<p class="text-muted">This page is the repository\'s own documentation, '
+               'rendered here from the same file GitHub shows &mdash; there is no second '
+               'copy to fall out of date. '
+               f'<a href="https://github.com/cmcguinness/Seismo/blob/main/readme/{name}" '
+               'rel="noopener">Read it on GitHub</a>.</p>' if blurb else '')
             + f'<div class="doc">{html}</div></div></div>')
-    return Response(_shell(f"{title} — {BRAND}", "how", body,
+    return Response(_shell(f"{title} — {BRAND}", active, body,
                            script=docpage.MERMAID_TAG, narrow=True),
                     media_type="text/html")
 

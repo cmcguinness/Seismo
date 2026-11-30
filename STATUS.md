@@ -126,7 +126,8 @@ Weekly-view weighted median (BACKLOG, ~November).
    `analysis/teleseism_p.py` over the M6.5+ catalogue at 30–90° since 2026-07-20 to
    narrow it. Each new big quake is also the out-of-sample test of the notched band,
    which was chosen on the Panama M7.7.
-   **2026-11-30:** M7.4 Aleutians at 43° seen at 3.49× -- passed the out-of-sample test.
+   **2026-11-30:** M7.4 Aleutians at 43° seen at 3.49× -- passed the out-of-sample test --
+   and M6.8 Chiapas at 33.6° (145 km deep) at 1.89×, the smallest yet.
 ---
 
 # Recent entries (newest first)
@@ -141,15 +142,42 @@ after the rebuilt clock host came back -- so the pick is on GPS time.
 
 - **3.49×** in the notched band (0.5–1.6 Hz, 0.98–1.10 notched), P+25…85, against the
   pre-event median. Panama was 1.98×.
-- **Null:** same statistic across the partial day-file (pulled ~04:00Z, so only 3 h of
-  2026.334): **n = 71, max 1.14.** Small, because the day had barely started; the
-  Panama null was n = 639 with the same max. Re-run on the full day-file for a ~300-window
-  null before quoting this as more than "clearly above".
+- **Null:** first run on a partial day-file gave n = 71, max 1.14. **Re-run on the day
+  to 14:44Z: n = 377, p99 1.13, one outlier at 2.03 -- which is the P wave of the M6.8
+  Chiapas (below), not noise.** With both events' hours (and the Aleutian M5.4+
+  aftershocks' P) excluded, max 1.14.
 - **Reference:** envelope correlation **r = 0.84** with BK.HOPS.
 - **What it is evidence for:** the first **out-of-sample** test of the notched band,
   which was chosen on Panama, and the first from a new azimuth (NW vs SE). It passed.
   Still not the farthest -- Panama at 5,409 km is.
 - Surface waves: not seen, as expected (f² roll-off).
+
+**The Raspberry Shakes did better, and why** (`analysis/teleseism_neighbours.py`, new).
+Same statistic, same notched band, on every AM-network Shake within 0.6° that had data
+(14 of 19; RASPISHAKE FDSN): **3.20–15.82×, median 7.52; ours 3.49 is second from the
+bottom** (only R4BF9, 45 km, lower). HOPS 9.39×. Every Shake also recorded the surface
+waves (0.03–0.1 Hz, loudest 60 s: 71–1,080×; HOPS 11,065×); ours 1.78, i.e. our own
+background. The published Shake EHZ response has poles at 0.16 Hz and 2×0.48 Hz -- an
+electronically extended 4.5 Hz geophone -- so it keeps ~81% of its plateau at 1 Hz
+against our ~5% (f² below 4.5 Hz). That is the response half of the story; **how much of
+the 2× gap is response vs each site's background, and our notch removing part of the
+band, is NOT separated.** Shakes are named by code only in the public write-up.
+
+**A third teleseism, same day: M6.8 Chiapas, Mexico** (13:36:01.7Z, 145 km deep,
+**3,739 km / 33.6°**, P 13:42:28Z). **1.89×** in the notched band; clean null (both
+events' hours out) n = 303, max 1.14; envelope r = 0.69 with HOPS. Found because it was
+the outlier in the Aleutians null. Smallest teleseism yet: the Panama M6.6 at 48.6° was
+missed, this deeper, closer M6.8 was not. `teleseism_p.py` has no way to exclude a
+second event from its null, so its default figure for this one (reports/…-m6.8.png,
+not committed) shows the Aleutians coda in the histogram -- add an `--exclude` before
+publishing that plot.
+
+**Public write-up:** `readme/news.md`, rendered at **/news** ("Latest news", new nav item
+under Now) by docpage.py, the first entry being this quake for a general reader: P waves,
+ray path (P bottoms at ~1,040 km), t\* attenuation (why only 0.5–2 Hz arrives), the
+geophone's f² roll-off and the 1 Hz notch, HOPS, the Shakes, the Mexico postscript.
+Figures live in dashboard/catches/. docpage now leaves site-rooted links (`/range`) alone;
+it used to send them to GitHub.
 
 **The ~1 Hz line moved, and the notch still covers it.** Measured per day over 93
 day-files (20-min zero-padded FFT, peak in 0.95–1.12 Hz): 1.038 Hz in late August,
