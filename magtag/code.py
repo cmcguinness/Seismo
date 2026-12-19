@@ -9,7 +9,7 @@
 # instead: a light for reading the panel in the dark. It switches itself off after
 # SEISMO_LIGHT_S seconds (default 10), or on the next press of that button.
 #
-# DEEP SLEEP between refreshes, for battery life (~6 days on 420 mAh at 5 min, est.):
+# DEEP SLEEP between refreshes, for battery life (~4 days on 420 mAh at 5 min, measured):
 #   - a TIMER wake runs a two-step cycle: show the helicorder, deep-sleep
 #     SEISMO_FLIP_S (default 30), wake, show the weather, then sleep the full
 #     SEISMO_REFRESH_S. The panel rests on the weather; the helicorder is a glance.
@@ -35,9 +35,12 @@
 #   - Battery: [||||] down to [|   ] in quarters, then a bare sliver = charge NOW.
 #     Read once per wake, BEFORE the radio comes up (Wi-Fi TX sags the cell ~0.1 V),
 #     as the mean of 16 reads of board.BATTERY (VBAT through a 1:2 divider). At that
-#     point the cell is near open-circuit, so the LiPo curve maps volts to charge:
-#     BATT_BARS below is a generic curve, ROUGH until our own discharge says better.
-#     Two bars or fewer = under half. On USB the charger holds VBAT near 4.2 V, so it
+#     point the cell is near open-circuit, so the LiPo curve maps volts to charge.
+#     BATT_BARS is OUR discharge, not a generic curve: three full cycles in the nginx
+#     log (2026-12-06/10/15, 93-103 h each from the 4.19 V peak, ~2.96 V at brownout)
+#     put 75/50/25/10 % of runtime left at 3.95/3.72/3.55/3.45 V, all three within
+#     0.03 V. The generic table it replaced (3.98/3.87/3.78/3.68) showed one bar with
+#     ~45 % of the runtime still in the cell. Two bars or fewer = under half. On USB the charger holds VBAT near 4.2 V, so it
 #     reads full while plugged in.
 #   The reading also rides along on each fetch as ?vbat=, so the nginx log on the
 #   server is a free discharge curve to recalibrate BATT_BARS from.
@@ -76,7 +79,7 @@ LIGHT = float(os.getenv("SEISMO_LIGHT", "1.0"))
 LIGHT_S = float(os.getenv("SEISMO_LIGHT_S", "10"))
 AWAKE_S = 10                            # after a button wake, stay up this long
 BUTTONS = (board.BUTTON_A, board.BUTTON_B, board.BUTTON_C, board.BUTTON_D)
-BATT_BARS = (3.98, 3.87, 3.78, 3.68)   # volts for 4, 3, 2, 1 bars (~75/50/25/10 %)
+BATT_BARS = (3.95, 3.72, 3.55, 3.45)   # volts for 4, 3, 2, 1 bars (75/50/25/10 % runtime left)
 RSSI_BARS = (-55, -65, -75)            # dBm for 4, 3, 2 bars; anything weaker is 1
 
 
