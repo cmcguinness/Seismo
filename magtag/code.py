@@ -45,6 +45,17 @@
 #   The reading also rides along on each fetch as ?vbat=, so the nginx log on the
 #   server is a free discharge curve to recalibrate BATT_BARS from.
 #
+# CHARGE ME: below CHARGE_V at wake, the panel gets one big "CHARGE ME" drawn here
+# (no Wi-Fi, nothing fetched) and the board deep-sleeps, waking every CHARGE_NAP_S or
+# on a button only to re-read the cell -- no radio, no second refresh. It resumes at
+# RESUME_V, which a resting cell can't recover to but the charger reaches in minutes,
+# so plugging it in is enough. Without this the cell browned out mid-fetch and the
+# panel was left showing CircuitPython's safe-mode console. All three logged cycles
+# (2026-12) cross 3.30 V 3.1 h before brownout and 3.10 V only 1.0 h before it: the
+# cliff is steep and repeatable, so 3.30 leaves margin for the one panel refresh. The
+# deep sleep still draws a little, so a board left uncharged for long enough will
+# still brown out eventually -- this buys a clear message, not immortality.
+#
 # Libraries (from the CircuitPython bundle, into CIRCUITPY/lib):
 #   adafruit_requests, adafruit_connection_manager, neopixel
 # Settings (CIRCUITPY/settings.toml, see settings.toml.example):
@@ -80,6 +91,9 @@ LIGHT_S = float(os.getenv("SEISMO_LIGHT_S", "10"))
 AWAKE_S = 10                            # after a button wake, stay up this long
 BUTTONS = (board.BUTTON_A, board.BUTTON_B, board.BUTTON_C, board.BUTTON_D)
 BATT_BARS = (3.95, 3.72, 3.55, 3.45)   # volts for 4, 3, 2, 1 bars (75/50/25/10 % runtime left)
+CHARGE_V = 3.30                        # at or under this: show CHARGE ME and stop
+RESUME_V = 3.50                        # ...until the cell reads this (hysteresis)
+CHARGE_NAP_S = 1800                    # re-check interval while waiting for a charger
 RSSI_BARS = (-55, -65, -75)            # dBm for 4, 3, 2 bars; anything weaker is 1
 
 
@@ -106,6 +120,36 @@ palette[0], palette[1], palette[2], palette[3] = 0x000000, 0x555555, 0xAAAAAA, 0
 group = displayio.Group()
 group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
 display.root_group = group
+
+
+def charge_me():
+    """The whole panel, white, with CHARGE ME across the middle. Drawn locally: at
+    this voltage a Wi-Fi fetch is exactly what browns the cell out."""
+    import terminalio
+    from adafruit_display_text import label
+    bitmap.fill(3)
+    t = label.Label(terminalio.FONT, text="CHARGE ME", color=0x000000, scale=5)
+    t.anchor_point = (0.5, 0.5)
+    t.anchored_position = (W // 2, H // 2)
+    group.append(t)
+    time.sleep(display.time_to_refresh)
+    display.refresh()
+    while display.busy:               # never cut power mid-refresh
+        time.sleep(0.1)
+
+
+# sleep_memory[2] == 1: CHARGE ME is already on the panel. Trusted only across a
+# deep sleep; on power-on or reset the memory is arbitrary, so redraw.
+_shown = alarm.wake_alarm is not None and alarm.sleep_memory[2] == 1
+if 0 < vbat <= CHARGE_V or (_shown and 0 < vbat < RESUME_V):
+    if not _shown:
+        charge_me()
+    alarm.sleep_memory[2] = 1
+    print(f"vbat {vbat:.2f} V: CHARGE ME, re-checking in {CHARGE_NAP_S}s")
+    alarm.exit_and_deep_sleep_until_alarms(
+        alarm.time.TimeAlarm(monotonic_time=time.monotonic() + CHARGE_NAP_S),
+        *[alarm.pin.PinAlarm(pin=b, value=False, pull=True) for b in BUTTONS])
+alarm.sleep_memory[2] = 0
 
 # The NeoPixel rail is switched by an ACTIVE-LOW pin: low powers the pixels. Keep it
 # high (rail off) whenever the light is off, so the pixels draw nothing at all.
