@@ -56,8 +56,27 @@
 # deep sleep still draws a little, so a board left uncharged for long enough will
 # still brown out eventually -- this buys a clear message, not immortality.
 #
+# CHARGING: while a charger is on, timer wakes show a full-screen charge page (a
+# battery filling up, the voltage, minutes to go) every CHARGE_REFRESH_S instead of the
+# seismo pages; a button still shows those, and the next timer wake goes back to the
+# charge page. There is no VBUS-sense pin, and supervisor.runtime.usb_connected is only
+# true with a USB *host*, so a charger is recognised by the cell: CHARGE_RISE_V above
+# the lowest reading since the last charge. In ~6,100 logged discharge reads the
+# biggest rise between two wakes was 0.02 V, and a charger lifts the reading 0.1-0.5 V
+# at once. A drop of CHARGE_DROP_V while charging means it was unplugged. "Done" is
+# CHARGE_DONE_V, the charger's switch from constant current to constant voltage: the
+# remaining top-off (~10-15 %) holds the voltage flat, so the cell can't time it, and
+# 4.17 V is treated as charged by choice. A full cell resting on USB sits at
+# 4.16-4.17 V with the charger off, right on that line, so two guards keep it from
+# reading as "almost done" forever: usb_connected counts only below CHARGE_USB_MAX_V,
+# and a non-rising read at or above CHARGE_PLATEAU_V ends the charge (constant-current
+# charging always climbs; a plateau up there is the CV phase or termination). CHARGE_ETA is minutes-to-done from the three
+# logged ramps (2026-12-06/10/15, 101 min from 3.54 V each, within ~1 min of each
+# other at every voltage). Each charge page also sends a body-less HEAD carrying
+# ?vbat=...&chg=1, so the server log keeps recording charge ramps to re-fit it from.
+#
 # Libraries (from the CircuitPython bundle, into CIRCUITPY/lib):
-#   adafruit_requests, adafruit_connection_manager, neopixel
+#   adafruit_requests, adafruit_connection_manager, neopixel, adafruit_display_text
 # Settings (CIRCUITPY/settings.toml, see settings.toml.example):
 #   CIRCUITPY_WIFI_SSID, CIRCUITPY_WIFI_PASSWORD, SEISMO_URL, SEISMO_REFRESH_S,
 #   SEISMO_LIGHT (0..1 brightness, default 1.0), SEISMO_LIGHT_S (auto-off, default 10),
@@ -76,6 +95,7 @@ import digitalio
 import displayio
 import keypad
 import neopixel
+import supervisor
 import wifi
 
 URL = os.getenv("SEISMO_URL", "https://seismo.mcguinness.ai")
@@ -94,6 +114,16 @@ BATT_BARS = (3.95, 3.72, 3.55, 3.45)   # volts for 4, 3, 2, 1 bars (75/50/25/10 
 CHARGE_V = 3.30                        # at or under this: show CHARGE ME and stop
 RESUME_V = 3.50                        # ...until the cell reads this (hysteresis)
 CHARGE_NAP_S = 1800                    # re-check interval while waiting for a charger
+CHARGE_DONE_V = 4.17                   # CC -> CV handover, treated as charged
+CHARGE_PLATEAU_V = 4.14                # charging, up here, and not rising = charged
+CHARGE_USB_MAX_V = 4.10                # usb_connected counts as charging only below
+CHARGE_RISE_V = 0.05                   # above the running low = a charger is on
+CHARGE_DROP_V = 0.03                   # below the last read while charging = unplugged
+CHARGED_UNTIL_V = 4.00                 # after "charged", ignore the charger until here
+CHARGE_REFRESH_S = 180                 # charge page cadence (>= 180 s, kind to e-ink)
+CHARGE_ETA = ((3.50, 102), (3.55, 98), (3.60, 95), (3.65, 89), (3.70, 77), (3.75, 65),
+              (3.80, 54), (3.85, 48), (3.90, 42), (3.95, 30), (4.00, 24),
+              (4.05, 18), (4.10, 10), (4.13, 5), (4.17, 0))   # (V, minutes to done)
 RSSI_BARS = (-55, -65, -75)            # dBm for 4, 3, 2 bars; anything weaker is 1
 
 
@@ -122,20 +152,45 @@ group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
 display.root_group = group
 
 
-def charge_me():
-    """The whole panel, white, with CHARGE ME across the middle. Drawn locally: at
-    this voltage a Wi-Fi fetch is exactly what browns the cell out."""
+def text(s, scale, x, y, ax=0.5):
+    """A line of the built-in font, anchored at (x, y): ax 0 = left edge, 0.5 = centre.
+    Imported here, not at the top: only the local pages need it."""
     import terminalio
     from adafruit_display_text import label
-    bitmap.fill(3)
-    t = label.Label(terminalio.FONT, text="CHARGE ME", color=0x000000, scale=5)
-    t.anchor_point = (0.5, 0.5)
-    t.anchored_position = (W // 2, H // 2)
+    t = label.Label(terminalio.FONT, text=s, color=0x000000, scale=scale)
+    t.anchor_point = (ax, 0.5)
+    t.anchored_position = (x, y)
     group.append(t)
+
+
+def refresh_now():
     time.sleep(display.time_to_refresh)
     display.refresh()
     while display.busy:               # never cut power mid-refresh
         time.sleep(0.1)
+
+
+def deep_sleep(nap):
+    """Sleep until the timer or any button. Never returns: the wake restarts the VM."""
+    alarm.exit_and_deep_sleep_until_alarms(
+        alarm.time.TimeAlarm(monotonic_time=time.monotonic() + nap),
+        *[alarm.pin.PinAlarm(pin=b, value=False, pull=True) for b in BUTTONS])
+
+
+def _v2b(v):                          # a voltage in one byte of sleep_memory, 10 mV steps
+    return max(1, min(255, round((v - 2.0) * 100)))
+
+
+def _b2v(b):
+    return 2.0 + b / 100
+
+
+def charge_me():
+    """The whole panel, white, with CHARGE ME across the middle. Drawn locally: at
+    this voltage a Wi-Fi fetch is exactly what browns the cell out."""
+    bitmap.fill(3)
+    text("CHARGE ME", 5, W // 2, H // 2)
+    refresh_now()
 
 
 # sleep_memory[2] == 1: CHARGE ME is already on the panel. Trusted only across a
@@ -145,10 +200,11 @@ if 0 < vbat <= CHARGE_V or (_shown and 0 < vbat < RESUME_V):
     if not _shown:
         charge_me()
     alarm.sleep_memory[2] = 1
+    # The low point a charger will be measured against (see CHARGING in the header).
+    alarm.sleep_memory[3] = alarm.sleep_memory[5] = _v2b(vbat)
+    alarm.sleep_memory[4] = 0
     print(f"vbat {vbat:.2f} V: CHARGE ME, re-checking in {CHARGE_NAP_S}s")
-    alarm.exit_and_deep_sleep_until_alarms(
-        alarm.time.TimeAlarm(monotonic_time=time.monotonic() + CHARGE_NAP_S),
-        *[alarm.pin.PinAlarm(pin=b, value=False, pull=True) for b in BUTTONS])
+    deep_sleep(CHARGE_NAP_S)
 alarm.sleep_memory[2] = 0
 
 # The NeoPixel rail is switched by an ACTIVE-LOW pin: low powers the pixels. Keep it
@@ -293,6 +349,78 @@ def press(k):
         show(page, pressed=True)
 
 
+def charge_eta(v):
+    """Minutes to CHARGE_DONE_V, interpolated in CHARGE_ETA."""
+    if v <= CHARGE_ETA[0][0]:
+        return CHARGE_ETA[0][1]
+    for (v0, m0), (v1, m1) in zip(CHARGE_ETA, CHARGE_ETA[1:]):
+        if v < v1:
+            return round(m0 + (m1 - m0) * (v - v0) / (v1 - v0))
+    return 0
+
+
+def charge_page(v, eta):
+    """A battery filling left to right, then the voltage and minutes to go."""
+    bitmap.fill(3)
+    fill = bitmaptools.fill_region
+    x0, y0, x1, y1 = 10, 34, 94, 94                     # battery body
+    fill(bitmap, x0, y0, x1, y1, 0)
+    fill(bitmap, x0 + 4, y0 + 4, x1 - 4, y1 - 4, 3)
+    fill(bitmap, x1, y0 + 18, x1 + 6, y1 - 18, 0)       # terminal nub
+    frac = max(0.0, min(1.0, 1 - eta / CHARGE_ETA[0][1]))
+    inner = x1 - x0 - 12
+    fill(bitmap, x0 + 6, y0 + 6, x0 + 6 + max(2, round(inner * frac)), y1 - 6, 1)
+    text("CHARGING", 2, 114, 20, ax=0)
+    text(f"{v:.2f} V", 4, 114, 64, ax=0)
+    text(f"~{eta} min to go" if eta >= 3 else "almost done", 2, 114, 108, ax=0)
+    refresh_now()
+
+
+def heartbeat(v):
+    """A HEAD with ?vbat=&chg=1: no body to download, but the server's log keeps the
+    charge ramp. Best effort: a failure is printed, never raised."""
+    try:
+        r = session().head(f"{URL}/magtag/heli.bmp?vbat={v:.2f}&chg=1",
+                           headers={"User-Agent": "OAKM1-MagTag/1"}, timeout=15)
+        r.close()
+    except Exception as e:
+        _drop_session()
+        print(f"heartbeat FAILED: {type(e).__name__}: {e}")
+
+
+# Charge state, kept across sleeps: [3] the lowest reading since the last charge,
+# [4] 0 on battery / 1 charging / 2 charged, [5] the previous reading. Trusted only
+# across a deep sleep; a power-on starts from what the cell says now.
+_trusted = alarm.wake_alarm is not None
+cstate = alarm.sleep_memory[4] if _trusted and alarm.sleep_memory[4] < 3 else 0
+low = _b2v(alarm.sleep_memory[3]) if _trusted and alarm.sleep_memory[3] else vbat
+prev = _b2v(alarm.sleep_memory[5]) if _trusted and alarm.sleep_memory[5] else vbat
+if vbat > 0:
+    if cstate == 1:
+        if vbat >= CHARGE_DONE_V or (vbat >= CHARGE_PLATEAU_V and vbat <= prev):
+            cstate = 2
+        elif vbat < prev - CHARGE_DROP_V:             # unplugged mid-charge
+            cstate, low = 0, vbat
+    elif cstate == 2 and vbat < CHARGED_UNTIL_V:
+        cstate, low = 0, vbat
+    if cstate == 0:
+        low = min(low, vbat)
+        if vbat < CHARGE_DONE_V and (vbat >= low + CHARGE_RISE_V
+                                     or (supervisor.runtime.usb_connected
+                                         and vbat < CHARGE_USB_MAX_V)):
+            cstate = 1
+    alarm.sleep_memory[3] = _v2b(low)
+    alarm.sleep_memory[4] = cstate
+    alarm.sleep_memory[5] = _v2b(vbat)
+
+if cstate == 1 and not isinstance(alarm.wake_alarm, alarm.pin.PinAlarm):
+    eta = charge_eta(vbat)
+    charge_page(vbat, eta)
+    heartbeat(vbat)
+    alarm.sleep_memory[1] = 0         # once charged, the timer cycle starts over
+    print(f"charging: vbat {vbat:.2f} V (low {low:.2f}), ~{eta} min to {CHARGE_DONE_V} V")
+    deep_sleep(CHARGE_REFRESH_S)
+
 idx = alarm.sleep_memory[0]
 page = PAGES[idx] if idx < len(PAGES) else PAGES[0]   # power-on: memory is arbitrary
 wake = alarm.wake_alarm
@@ -339,6 +467,4 @@ if light_on:
 while display.busy:               # never cut power mid-refresh
     time.sleep(0.1)
 print(f"sleeping {nap}s on {page}")
-alarm.exit_and_deep_sleep_until_alarms(
-    alarm.time.TimeAlarm(monotonic_time=time.monotonic() + nap),
-    *[alarm.pin.PinAlarm(pin=b, value=False, pull=True) for b in BUTTONS])
+deep_sleep(nap)
