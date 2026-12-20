@@ -49,7 +49,8 @@
 # (no Wi-Fi, nothing fetched) and the board deep-sleeps, waking every CHARGE_NAP_S or
 # on a button only to re-read the cell -- no radio, no second refresh. It resumes at
 # RESUME_V, which a resting cell can't recover to but the charger reaches in minutes,
-# so plugging it in is enough. Without this the cell browned out mid-fetch and the
+# so plugging it in is enough. Going into CHARGE ME also sends one ntfy push
+# (NTFY_URL/NTFY_TOPIC/NTFY_TOKEN in settings.toml; the token is a write-only one). Without this the cell browned out mid-fetch and the
 # panel was left showing CircuitPython's safe-mode console. All three logged cycles
 # (2026-12) cross 3.30 V 3.1 h before brownout and 3.10 V only 1.0 h before it: the
 # cliff is steep and repeatable, so 3.30 leaves margin for the one panel refresh. The
@@ -193,19 +194,6 @@ def charge_me():
     refresh_now()
 
 
-# sleep_memory[2] == 1: CHARGE ME is already on the panel. Trusted only across a
-# deep sleep; on power-on or reset the memory is arbitrary, so redraw.
-_shown = alarm.wake_alarm is not None and alarm.sleep_memory[2] == 1
-if 0 < vbat <= CHARGE_V or (_shown and 0 < vbat < RESUME_V):
-    if not _shown:
-        charge_me()
-    alarm.sleep_memory[2] = 1
-    # The low point a charger will be measured against (see CHARGING in the header).
-    alarm.sleep_memory[3] = alarm.sleep_memory[5] = _v2b(vbat)
-    alarm.sleep_memory[4] = 0
-    print(f"vbat {vbat:.2f} V: CHARGE ME, re-checking in {CHARGE_NAP_S}s")
-    deep_sleep(CHARGE_NAP_S)
-alarm.sleep_memory[2] = 0
 
 # The NeoPixel rail is switched by an ACTIVE-LOW pin: low powers the pixels. Keep it
 # high (rail off) whenever the light is off, so the pixels draw nothing at all.
@@ -349,6 +337,26 @@ def press(k):
         show(page, pressed=True)
 
 
+def notify_charge_me(v):
+    """One ntfy push as CHARGE ME goes up, once per low spell (the re-check wakes
+    don't repeat it). Wi-Fi at 3.30 V is safe: every logged cycle kept fetching down
+    to ~2.8 V. Skipped without NTFY_TOKEN; best effort, a failure is only printed."""
+    url, topic, token = (os.getenv(k) for k in ("NTFY_URL", "NTFY_TOPIC", "NTFY_TOKEN"))
+    if not (url and topic and token):
+        return
+    try:
+        r = session().post(f"{url.rstrip('/')}/{topic}",
+                           data=f"Battery at {v:.2f} V, about 3 h from browning out. "
+                                "Plug it in; it resumes on its own.",
+                           headers={"Authorization": f"Bearer {token}",
+                                    "Title": "MagTag: CHARGE ME", "Tags": "battery",
+                                    "User-Agent": "OAKM1-MagTag/1"}, timeout=15)
+        print(f"ntfy: HTTP {r.status_code}")
+        r.close()
+    except Exception as e:
+        print(f"ntfy FAILED: {type(e).__name__}: {e}")
+
+
 def charge_eta(v):
     """Minutes to CHARGE_DONE_V, interpolated in CHARGE_ETA."""
     if v <= CHARGE_ETA[0][0]:
@@ -386,6 +394,22 @@ def heartbeat(v):
     except Exception as e:
         _drop_session()
         print(f"heartbeat FAILED: {type(e).__name__}: {e}")
+
+
+# sleep_memory[2] == 1: CHARGE ME is already on the panel. Trusted only across a
+# deep sleep; on power-on or reset the memory is arbitrary, so redraw.
+_shown = alarm.wake_alarm is not None and alarm.sleep_memory[2] == 1
+if 0 < vbat <= CHARGE_V or (_shown and 0 < vbat < RESUME_V):
+    if not _shown:
+        charge_me()
+        notify_charge_me(vbat)
+    alarm.sleep_memory[2] = 1
+    # The low point a charger will be measured against (see CHARGING in the header).
+    alarm.sleep_memory[3] = alarm.sleep_memory[5] = _v2b(vbat)
+    alarm.sleep_memory[4] = 0
+    print(f"vbat {vbat:.2f} V: CHARGE ME, re-checking in {CHARGE_NAP_S}s")
+    deep_sleep(CHARGE_NAP_S)
+alarm.sleep_memory[2] = 0
 
 
 # Charge state, kept across sleeps: [3] the lowest reading since the last charge,
